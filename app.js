@@ -67,7 +67,7 @@ const DEFAULT_CATS = [
   { id: 'c08', name: '茶店' }, { id: 'c09', name: '手機費' }, { id: 'c10', name: '水電+瓦斯費' }, { id: 'c11', name: '購物' },
   { id: 'c12', name: '看醫生' }, { id: 'c13', name: '網路費' }, { id: 'c14', name: '遊戲' }, { id: 'c15', name: '其他' },
 ];
-const VIEWS = ['add', 'month', 'year', 'cards', 'manage'];
+const VIEWS = ['add', 'month', 'year', 'fixed', 'cards', 'manage'];
 const now0 = new Date();
 const S = { view: 'add', date: ymd(now0), ym: ymd(now0).slice(0, 7), year: now0.getFullYear(), mmode: 'list', cmode: 'rebate', cat: '' };
 const D = { months: {}, years: {}, config: null, got: { m: false, y: false, c: false }, fresh: { m: false, y: false, c: false } };
@@ -78,6 +78,8 @@ let memo = new Map();
 /* ---------- 資料讀取 ---------- */
 const cats = () => (D.config && Array.isArray(D.config.cats) && D.config.cats.length) ? D.config.cats : DEFAULT_CATS;
 const cards = () => (D.config && Array.isArray(D.config.cards)) ? D.config.cards : [];
+const fixedItems = () => (D.config && Array.isArray(D.config.fixed)) ? D.config.fixed : [{ id: 'f1', name: '房租' }];
+const listOf = kind => kind === 'cats' ? cats() : (kind === 'cards' ? cards() : fixedItems());
 const catName = id => { const c = cats().find(c => c.id === id); return c ? c.name : '（已移除的類別）'; };
 const mealSet = () => new Set(cats().filter(c => c.meal).map(c => c.id));
 function entriesOf(ym) {
@@ -101,7 +103,17 @@ function live(map) {
   if (map && typeof map === 'object') for (const id in map) { const v = map[id]; if (v && !v.x) out.push({ id, ...v }); }
   return out.sort((a, b) => num(a.o) - num(b.o));
 }
-const rebateTotal = y => { let t = 0; const r = yearDoc(y).rebates || {}; for (const k in r) for (const m in (r[k] || {})) t += num(r[k][m]); return r2(t); };
+const gridTotal = (y, field) => { let t = 0; const r = yearDoc(y)[field] || {}; for (const k in r) for (const m in (r[k] || {})) t += num(r[k][m]); return r2(t); };
+const rebateTotal = y => gridTotal(y, 'rebates');
+const fixedTotal = y => gridTotal(y, 'fixed');
+// 信用貸款：每月還款只有「其中利息」算支出；開辦費、匯費這類費用全額算支出
+const loanKind = l => (l.k === 'pay' || l.k === 'fee') ? l.k : (String(l.item || '') === '貸款' ? 'pay' : 'fee');
+function loanStats(y) {
+  const ls = live(yearDoc(y).loans);
+  let paid = 0, interest = 0, fees = 0;
+  ls.forEach(l => { paid += num(l.a); if (loanKind(l) === 'fee') fees += num(l.a); else interest += num(l.i); });
+  return { ls, paid: r2(paid), interest: r2(interest), fees: r2(fees), cost: r2(interest + fees) };
+}
 
 /* ---------- 寫入 ---------- */
 // Firestore 會先寫進本機快取再上傳，所以這裡不等伺服器回應：畫面立刻更新，離線時連上後自動補傳。
@@ -117,7 +129,7 @@ const saveEntry = (ym, id, e) => write('months/' + ym, { y: Number(ym.slice(0, 4
 const writeYear = (y, patch) => write('years/' + y, { y: Number(y), ...patch });
 function writeConfig(patch) {
   if (!D.fresh.c) return Promise.reject({ code: 'stale' });
-  return write('book/config', { cats: cats(), cards: cards(), ...patch });
+  return write('book/config', { cats: cats(), cards: cards(), fixed: fixedItems(), ...patch });
 }
 function errText(e) {
   const c = e && e.code;
@@ -211,7 +223,13 @@ function render() {
   for (const v of VIEWS) $('v-' + v).hidden = v !== S.view;
   document.querySelectorAll('.tabs a').forEach(a => { if (a.dataset.v === S.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   updateStatus();
-  ({ add: renderAdd, month: renderMonth, year: renderYear, cards: renderCards, manage: renderManage })[S.view]();
+  ({ add: renderAdd, month: renderMonth, year: renderYear, fixed: renderFixed, cards: renderCards, manage: renderManage })[S.view]();
+}
+// 清單的一列：文字可以選取複製；點一下（沒有選取文字時）才打開修改
+function row(cls, onOpen, ...kids) {
+  return h('div', { class: 'row' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0',
+    onclick: () => { const sel = window.getSelection ? String(window.getSelection()) : ''; if (!sel) onOpen(); },
+    onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen(); } } }, ...kids);
 }
 const loadingRow = () => h('li', { class: 'empty' }, (dbTried && (!db || dead)) ? '沒有連上資料庫。' : '讀取中…');
 
@@ -268,7 +286,7 @@ function renderAdd() {
   $('s-month').textContent = money(sum(es));
   if (!day.length) return list.replaceChildren(h('li', { class: 'empty' }, '這一天還沒有紀錄。'));
   list.replaceChildren(...day.map(e => h('li', null,
-    h('button', { type: 'button', class: 'row', onclick: () => openEntry(e) },
+    row('', () => openEntry(e),
       h('span', { class: 't' }, catName(e.c)), h('span', { class: 'n' }, e.n), h('span', { class: 'a' }, money(e.a))))));
 }
 
@@ -324,7 +342,7 @@ function renderMonth() {
     for (let d = top; d >= 1; d--) {
       const de = byDay.get(d) || [];
       const text = de.length ? de.map(e => `${catName(e.c)} ${fmt(e.a)}`).join('、') : '沒有紀錄';
-      items.push(h('li', null, h('button', { type: 'button', class: 'row dayrow', onclick: () => goDay(d) },
+      items.push(h('li', null, row('dayrow', () => goDay(d),
         h('span', { class: 't' }, dayLabel(d)), h('span', { class: 'n' }, text), h('span', { class: 'a' }, de.length ? money(sum(de)) : ''))));
     }
     return $('m-body').replaceChildren(h('ul', { class: 'rows' }, items));
@@ -362,7 +380,8 @@ function yearStats(y) {
   const sp = live(yearDoc(y).specials);
   const spOut = r2(sp.filter(s => s.k === 'out').reduce((a, s) => a + num(s.a), 0));
   const spIn = r2(sp.filter(s => s.k === 'in').reduce((a, s) => a + num(s.a), 0));
-  return { months, withData, daily, sp, spOut, spIn, avg: withData ? Math.round(daily / withData) : 0 };
+  const fixed = fixedTotal(y), loan = loanStats(y);
+  return { months, withData, daily, sp, spOut, spIn, fixed, loan, total: r2(daily + spOut + fixed + loan.cost), hasIn: sp.some(s => s.k === 'in'), avg: withData ? Math.round(daily / withData) : 0 };
 }
 const kfmt = v => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : (v ? String(Math.round(v)) : '');
 function renderYear() {
@@ -377,17 +396,17 @@ function renderYear() {
   const st = yearStats(y), meals = mealSet();
   let mealYear = 0;
   for (let m = 1; m <= 12; m++) mealYear += sum(entriesOf(ymOf(y, m)).filter(e => meals.has(e.c)));
-  const loanPaid = r2(live(yearDoc(y).loans).reduce((a, l) => a + num(l.a), 0));
   const tiles = [
-    tile('年度總支出', money(st.daily + st.spOut), '每月總結＋特別項目支出', true),
+    tile('年度總支出', money(st.total), '每月總結＋特別項目＋固定支出＋信貸費用與利息', true),
     tile('每月總結合計', money(st.daily), `${st.withData} 個月有紀錄`),
     tile('月平均', st.withData ? money(st.avg) : '–', st.withData ? `以有紀錄的 ${st.withData} 個月計` : ''),
     tile('特別項目支出', money(st.spOut)),
+    tile('固定支出', money(st.fixed), '房租等，在「固定支出」填寫'),
+    tile('信貸費用與利息', money(st.loan.cost), `費用 ${money(st.loan.fees)}、利息 ${money(st.loan.interest)}`),
     tile('三餐合計', money(mealYear), st.daily > 0 ? `佔每月總結 ${Math.round(mealYear / st.daily * 100)}%` : ''),
   ];
-  if (st.spIn) tiles.push(tile('收入', money(st.spIn), '特別項目中的收入'));
+  if (st.hasIn) tiles.push(tile('收入', money(st.spIn), '特別項目中的收入'));
   tiles.push(tile('信用卡回饋', money(rebateTotal(y)), '在「卡與貸」填寫'));
-  tiles.push(tile('信貸已繳', money(loanPaid), '在「卡與貸」填寫'));
   $('y-tiles').replaceChildren(...tiles);
 
   // 每月長條圖（淡色是去年同月）
@@ -421,7 +440,7 @@ function renderYear() {
 
   // 特別項目
   const kindTag = k => k === 'in' ? h('span', { class: 'tag in' }, '收入') : (k === 'memo' ? h('span', { class: 'tag' }, '備忘，不計入') : null);
-  $('y-specials').replaceChildren(...(st.sp.length ? st.sp.map(s => h('li', null, h('button', { type: 'button', class: 'row', onclick: () => openSpecial(s) },
+  $('y-specials').replaceChildren(...(st.sp.length ? st.sp.map(s => h('li', null, row('', () => openSpecial(s),
     h('span', { class: 't' }, String(s.name || '')), h('span', { class: 'n' }, kindTag(s.k)), h('span', { class: 'a' }, num(s.a) ? money(num(s.a)) : h('span', { class: 'hint' }, '未填'))))) : [h('li', { class: 'empty' }, '這一年還沒有特別項目。')]));
 }
 
@@ -435,63 +454,101 @@ function renderCards() {
   $('c-loan').hidden = S.cmode !== 'loan';
   if (S.cmode === 'rebate') renderRebates(y); else renderLoans(y);
 }
-function renderRebates(y) {
-  const grid = $('r-grid');
-  if (!D.got.y || !D.got.c) { grid.dataset.sig = ''; $('r-tiles').replaceChildren(tile('今年回饋合計', '–')); return grid.replaceChildren(h('div', { class: 'empty' }, loadingRow().textContent)); }
-  const reb = yearDoc(y).rebates || {};
-  const has = id => Object.values(reb[id] || {}).some(v => num(v));
-  const cs = cards().filter(c => !c.hidden || has(c.id));
-  const val = (id, m) => num((reb[id] || {})[String(m)]);
-  const best = cs.map(c => ({ c, t: r2([...Array(12)].reduce((a, _, i) => a + val(c.id, i + 1), 0)) })).sort((a, b) => b.t - a.t)[0];
-  $('r-tiles').replaceChildren(
-    tile('今年回饋合計', money(rebateTotal(y)), `${cs.length} 張卡`, true),
-    tile('回饋最多的卡', best && best.t ? best.c.name : '–', best && best.t ? money(best.t) : ''));
-  if (!cs.length) { grid.dataset.sig = ''; return grid.replaceChildren(h('div', { class: 'empty' }, '還沒有信用卡。到「設定」新增卡片後，就可以在這裡填每月回饋。')); }
-  const sig = y + '|' + cs.map(c => c.id + ':' + c.name).join('|');
+// 月份 × 項目 的可輸入表格，信用卡回饋和固定支出共用
+function renderMonthGrid(grid, y, field, cols) {
+  const data = yearDoc(y)[field] || {};
+  const val = (id, m) => num((data[id] || {})[String(m)]);
+  const sig = y + '|' + cols.map(c => c.id + ':' + c.name).join('|');
+  const pre = 'g-' + field + '-';
   if (grid.dataset.sig !== sig) {
     grid.dataset.sig = sig;
-    const thead = h('thead', null, h('tr', null, h('th', null, '月份'), cs.map(c => h('th', null, c.name)), h('th', { class: 'sum' }, '合計')));
+    const thead = h('thead', null, h('tr', null, h('th', null, '月份'), cols.map(c => h('th', null, c.name)), h('th', { class: 'sum' }, '合計')));
     const tb = h('tbody');
     for (let m = 1; m <= 12; m++) tb.append(h('tr', null, h('td', null, `${m}月`),
-      cs.map(c => h('td', null, h('input', { type: 'text', inputmode: 'decimal', id: `r-${c.id}-${m}`, 'data-card': c.id, 'data-m': String(m), 'aria-label': `${c.name} ${m}月回饋`, autocomplete: 'off' }))),
-      h('td', { class: 'sum', id: `r-row-${m}` })));
-    tb.append(h('tr', { class: 'tot' }, h('td', null, '合計'), cs.map(c => h('td', { id: `r-col-${c.id}` })), h('td', { class: 'sum', id: 'r-all' })));
+      cols.map(c => h('td', null, h('input', { type: 'text', inputmode: 'decimal', id: `${pre}${c.id}-${m}`, 'data-field': field, 'data-col': c.id, 'data-m': String(m), 'aria-label': `${c.name} ${m}月`, autocomplete: 'off' }))),
+      h('td', { class: 'sum', id: `${pre}row-${m}` })));
+    tb.append(h('tr', { class: 'tot' }, h('td', null, '合計'), cols.map(c => h('td', { id: `${pre}col-${c.id}` })), h('td', { class: 'sum', id: `${pre}all` })));
     grid.replaceChildren(h('table', { class: 'grid' }, thead, tb));
   }
   let all = 0;
   const colT = {};
   for (let m = 1; m <= 12; m++) {
     let rowT = 0;
-    cs.forEach(c => {
+    cols.forEach(c => {
       const v = val(c.id, m); rowT += v; colT[c.id] = (colT[c.id] || 0) + v;
-      const inp = $(`r-${c.id}-${m}`), s = v ? String(v) : '';
-      if (inp && document.activeElement !== inp && inp.value !== s) inp.value = s;
+      const inp = $(`${pre}${c.id}-${m}`), sv = v ? String(v) : '';
+      if (inp && document.activeElement !== inp && inp.value !== sv) inp.value = sv;
     });
-    $(`r-row-${m}`).textContent = rowT ? fmt(rowT) : '';
+    $(`${pre}row-${m}`).textContent = rowT ? fmt(rowT) : '';
     all += rowT;
   }
-  cs.forEach(c => { $(`r-col-${c.id}`).textContent = fmt(colT[c.id] || 0); });
-  $('r-all').textContent = fmt(all);
+  cols.forEach(c => { $(`${pre}col-${c.id}`).textContent = fmt(colT[c.id] || 0); });
+  $(`${pre}all`).textContent = fmt(all);
+  return { colT, all: r2(all) };
+}
+function colsWithData(list, y, field) {
+  const data = yearDoc(y)[field] || {};
+  return list.filter(c => !c.hidden || Object.values(data[c.id] || {}).some(v => num(v)));
+}
+function onGridChange(ev) {
+  const inp = ev.target.closest('input[data-field]'); if (!inp) return;
+  const field = inp.dataset.field, col = inp.dataset.col, m = Number(inp.dataset.m), y = S.year;
+  const raw = inp.value.trim(), v = raw ? calc(raw) : 0;
+  if (!Number.isFinite(v)) { toast('金額請填數字'); inp.value = ''; schedule(); return; }
+  writeYear(y, { [field]: { [col]: { [String(m)]: v } } }).catch(e => { toastErr(e); schedule(); });
+  if (field !== 'fixed' || !(v > 0) || m >= 12) return;
+  // 固定支出通常每月一樣：問要不要把後面還空著的月份一起填
+  const cur = (yearDoc(y).fixed || {})[col] || {};
+  const later = [];
+  for (let k = m + 1; k <= 12; k++) if (!num(cur[String(k)])) later.push(k);
+  if (!later.length) return;
+  toast(`${m} 月填了 ${money(v)}，後面 ${later.length} 個空的月份也填一樣的金額嗎？`, '一起填', () => {
+    const patch = {}; later.forEach(k => { patch[String(k)] = v; });
+    writeYear(y, { fixed: { [col]: patch } }).catch(toastErr);
+  }, 12000);
+}
+function renderRebates(y) {
+  const grid = $('r-grid');
+  if (!D.got.y || !D.got.c) { grid.dataset.sig = ''; $('r-tiles').replaceChildren(tile('今年回饋合計', '–')); return grid.replaceChildren(h('div', { class: 'empty' }, loadingRow().textContent)); }
+  const cs = colsWithData(cards(), y, 'rebates');
+  if (!cs.length) { grid.dataset.sig = ''; $('r-tiles').replaceChildren(tile('今年回饋合計', money(0), '0 張卡', true)); return grid.replaceChildren(h('div', { class: 'empty' }, '還沒有信用卡。到「設定」新增卡片後，就可以在這裡填每月回饋。')); }
+  const { colT, all } = renderMonthGrid(grid, y, 'rebates', cs);
+  const best = cs.map(c => ({ c, t: r2(colT[c.id] || 0) })).sort((a, b) => b.t - a.t)[0];
+  $('r-tiles').replaceChildren(
+    tile('今年回饋合計', money(all), `${cs.length} 張卡`, true),
+    tile('回饋最多的卡', best && best.t ? best.c.name : '–', best && best.t ? money(best.t) : ''));
+}
+function renderFixed() {
+  const y = S.year, grid = $('fx-grid');
+  $('fx-label').textContent = `${y} 年`;
+  if (!D.got.y || !D.got.c) { grid.dataset.sig = ''; $('fx-tiles').replaceChildren(tile('今年固定支出', '–')); return grid.replaceChildren(h('div', { class: 'empty' }, loadingRow().textContent)); }
+  const cs = colsWithData(fixedItems(), y, 'fixed');
+  if (!cs.length) { grid.dataset.sig = ''; $('fx-tiles').replaceChildren(tile('今年固定支出', money(0), '', true)); return grid.replaceChildren(h('div', { class: 'empty' }, '還沒有固定支出項目。到「設定」新增，例如房租。')); }
+  const { colT, all } = renderMonthGrid(grid, y, 'fixed', cs);
+  const filled = cs.reduce((n, c) => Math.max(n, Object.values((yearDoc(y).fixed || {})[c.id] || {}).filter(v => num(v)).length), 0);
+  $('fx-tiles').replaceChildren(
+    tile('今年固定支出', money(all), '計入年度總支出', true),
+    ...cs.slice(0, 3).map(c => tile(c.name, money(colT[c.id] || 0), filled ? '' : '還沒填')));
 }
 function loanCopyPlan(y) {
   const cur = live(yearDoc(y).loans);
   if (cur.length) {
     const last = Math.max(...cur.map(l => num(l.m)));
-    return last >= 12 ? null : { from: cur.filter(l => num(l.m) === last), fromLabel: `${last} 月`, to: last + 1 };
+    return last >= 12 ? null : { from: cur.filter(l => num(l.m) === last && loanKind(l) === 'pay'), fromLabel: `${last} 月`, to: last + 1 };
   }
-  const prev = live(yearDoc(y - 1).loans).filter(l => num(l.m) === 12);
+  const prev = live(yearDoc(y - 1).loans).filter(l => num(l.m) === 12 && loanKind(l) === 'pay');
   return prev.length ? { from: prev, fromLabel: `${y - 1} 年 12 月`, to: 1 } : null;
 }
 function renderLoans(y) {
   if (!D.got.y) { $('l-tiles').replaceChildren(tile('今年已繳', '–')); return $('l-list').replaceChildren(h('div', { class: 'empty' }, loadingRow().textContent)); }
-  const ls = live(yearDoc(y).loans);
-  const total = r2(ls.reduce((a, l) => a + num(l.a), 0));
-  const byItem = new Map();
-  ls.forEach(l => byItem.set(String(l.item || ''), r2((byItem.get(String(l.item || '')) || 0) + num(l.a))));
-  $('l-tiles').replaceChildren(tile('今年已繳', money(total), `${ls.length} 筆`, true),
-    ...[...byItem.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => tile(k || '（未命名）', money(v))));
+  const st = loanStats(y), ls = st.ls;
+  $('l-tiles').replaceChildren(
+    tile('今年已繳', money(st.paid), `${ls.length} 筆`, true),
+    tile('其中利息', money(st.interest), '每月還款裡的利息'),
+    tile('費用', money(st.fees), '開辦費、匯費等'),
+    tile('計入年度支出', money(st.cost), '利息＋費用，本金不算支出'));
   const plan = loanCopyPlan(y), cp = $('l-copy');
-  cp.hidden = !plan;
+  cp.hidden = !plan || !plan.from.length;
   if (plan) cp.textContent = `把 ${plan.fromLabel} 複製到 ${plan.to} 月`;
   if (!ls.length) return $('l-list').replaceChildren(h('div', { class: 'empty' }, '這一年還沒有信用貸款紀錄。'));
   const out = [];
@@ -499,8 +556,10 @@ function renderLoans(y) {
     const ms = ls.filter(l => num(l.m) === m);
     if (!ms.length) continue;
     out.push(h('div', { class: 'mon-h' }, `${m} 月　小計 ${money(r2(ms.reduce((a, l) => a + num(l.a), 0)))}`));
-    out.push(h('ul', { class: 'rows' }, ms.map(l => h('li', { style: 'border-top:0' }, h('button', { type: 'button', class: 'row', onclick: () => openLoan(l) },
-      h('span', { class: 't' }, String(l.item || '')), h('span', { class: 'n' }), h('span', { class: 'a' }, num(l.a) ? money(num(l.a)) : h('span', { class: 'hint', style: 'color:var(--warn)' }, '未填金額')))))));
+    out.push(h('ul', { class: 'rows' }, ms.map(l => h('li', { style: 'border-top:0' }, row('', () => openLoan(l),
+      h('span', { class: 't' }, String(l.item || '')),
+      h('span', { class: 'n' }, loanKind(l) === 'fee' ? '費用' : (num(l.i) ? `其中利息 ${money(num(l.i))}` : '利息未填')),
+      h('span', { class: 'a' }, num(l.a) ? money(num(l.a)) : h('span', { class: 'hint', style: 'color:var(--warn)' }, '未填金額')))))));
   }
   $('l-list').replaceChildren(...out);
 }
@@ -516,11 +575,12 @@ function renderManage() {
   $('cat-list').replaceChildren(...(ready ? mk(cats(), 'cats') : [loadingRow()]));
   const cs = cards();
   $('card-list').replaceChildren(...(ready ? (cs.length ? mk(cs, 'cards') : [h('li', { class: 'empty' }, '還沒有信用卡。')]) : [loadingRow()]));
+  $('fixed-list').replaceChildren(...(ready ? (fixedItems().length ? mk(fixedItems(), 'fixed') : [h('li', { class: 'empty' }, '還沒有固定支出項目。')]) : [loadingRow()]));
   $('x-year').textContent = `Excel 與 CSV 匯出 ${S.year} 年（到「年度」可切換年份）`;
   $('x-btns').hidden = !dl; $('x-none').hidden = !!dl || !dbTried;
 }
 function moveItem(kind, i, dir) {
-  const list = (kind === 'cats' ? cats() : cards()).map(c => ({ ...c }));
+  const list = listOf(kind).map(c => ({ ...c }));
   const j = i + dir;
   if (j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]];
@@ -579,6 +639,9 @@ function openLoan(l) {
   $('l-month').value = String(l ? num(l.m) || 1 : defM);
   $('l-item').value = l ? String(l.item || '') : '貸款';
   $('l-amt').value = l && num(l.a) ? String(l.a) : '';
+  $('l-kind').value = l ? loanKind(l) : 'pay';
+  $('l-int').value = l && num(l.i) ? String(l.i) : '';
+  $('l-int-w').hidden = $('l-kind').value !== 'pay';
   $('l-err').textContent = ''; $('l-del').hidden = !l;
   $('l-title').textContent = l ? '修改信用貸款紀錄' : '新增信用貸款紀錄';
   openDlg('dlg-loan');
@@ -586,10 +649,13 @@ function openLoan(l) {
 $('l-form').addEventListener('submit', ev => {
   ev.preventDefault();
   const item = $('l-item').value.trim(), raw = $('l-amt').value.trim(), a = raw ? calc(raw) : 0;
+  const kind = $('l-kind').value === 'fee' ? 'fee' : 'pay', rawI = $('l-int').value.trim(), int = (kind === 'pay' && rawI) ? calc(rawI) : 0;
   if (!item) { $('l-err').textContent = '請填項目，例如 貸款'; return; }
   if (!Number.isFinite(a)) { $('l-err').textContent = '金額請填數字'; return; }
+  if (!Number.isFinite(int) || int < 0) { $('l-err').textContent = '利息請填數字'; return; }
+  if (a && int > a) { $('l-err').textContent = '利息不會比這一期繳的金額多，請再確認'; return; }
   const id = loanEdit ? loanEdit.id : 'l' + newId();
-  const body = { m: Number($('l-month').value), item, a };
+  const body = { m: Number($('l-month').value), item, a, k: kind, i: int };
   if (!loanEdit) body.o = Date.now();
   closeDlg('dlg-loan');
   writeYear(S.year, { loans: { [id]: body } }).then(() => toast('已儲存'), toastErr);
@@ -601,12 +667,14 @@ $('l-del').addEventListener('click', () => {
   writeYear(y, { loans: { [id]: { x: 1 } } }).then(() => toast('已刪除這筆紀錄', '復原', () => writeYear(y, { loans: { [id]: { x: 0 } } }).catch(toastErr)), toastErr);
 });
 $('l-add').addEventListener('click', () => openLoan(null));
+$('l-kind').addEventListener('change', () => { $('l-int-w').hidden = $('l-kind').value !== 'pay'; });
+$('l-item').addEventListener('change', () => { if (!loanEdit) { $('l-kind').value = $('l-item').value.trim() === '貸款' ? 'pay' : 'fee'; $('l-int-w').hidden = $('l-kind').value !== 'pay'; } });
 $('l-copy').addEventListener('click', () => {
   const plan = loanCopyPlan(S.year);
   if (!plan) return;
   const patch = {};
-  plan.from.forEach((l, i) => { patch['l' + newId() + i] = { m: plan.to, item: String(l.item || ''), a: num(l.a), o: Date.now() + i }; });
-  writeYear(S.year, { loans: patch }).then(() => toast(`已複製 ${plan.from.length} 筆到 ${plan.to} 月，金額不同再點進去改`), toastErr);
+  plan.from.forEach((l, i) => { patch['l' + newId() + i] = { m: plan.to, item: String(l.item || ''), a: num(l.a), k: 'pay', i: num(l.i), o: Date.now() + i }; });
+  writeYear(S.year, { loans: patch }).then(() => toast(`已複製 ${plan.from.length} 筆到 ${plan.to} 月，金額或利息不同再點進去改`), toastErr);
 });
 
 let spEdit = null;
@@ -641,7 +709,7 @@ $('sp-add').addEventListener('click', () => openSpecial(null));
 let nameEdit = null;
 function openName(kind, item) {
   nameEdit = { kind, id: item ? item.id : null };
-  $('n-title').textContent = (item ? '修改' : '新增') + (kind === 'cats' ? '類別' : '信用卡');
+  $('n-title').textContent = (item ? '修改' : '新增') + (kind === 'cats' ? '類別' : (kind === 'cards' ? '信用卡' : '固定支出項目'));
   $('n-name').value = item ? item.name : '';
   $('n-meal-w').hidden = kind !== 'cats';
   $('n-meal').checked = !!(item && item.meal);
@@ -654,10 +722,10 @@ $('n-form').addEventListener('submit', ev => {
   if (!nameEdit) return;
   const { kind, id } = nameEdit, name = $('n-name').value.trim();
   if (!name) { $('n-err').textContent = '請填名稱'; return; }
-  const list = (kind === 'cats' ? cats() : cards()).map(c => ({ ...c }));
+  const list = listOf(kind).map(c => ({ ...c }));
   if (list.some(c => c.name === name && c.id !== id)) { $('n-err').textContent = '已經有同名的項目'; return; }
   let it = id ? list.find(c => c.id === id) : null;
-  if (!it) { it = { id: (kind === 'cats' ? 'c' : 'k') + newId() }; list.push(it); }
+  if (!it) { it = { id: (kind === 'cats' ? 'c' : (kind === 'cards' ? 'k' : 'f')) + newId() }; list.push(it); }
   it.name = name;
   if (kind === 'cats') { if ($('n-meal').checked) it.meal = true; else delete it.meal; }
   if ($('n-hidden').checked) it.hidden = true; else delete it.hidden;
@@ -666,6 +734,7 @@ $('n-form').addEventListener('submit', ev => {
 });
 $('cat-add').addEventListener('click', () => openName('cats', null));
 $('card-add').addEventListener('click', () => openName('cards', null));
+$('fixed-add').addEventListener('click', () => openName('fixed', null));
 
 /* ---------- 事件：記帳表單 ---------- */
 function setDate(s) { if (isYmd(s)) { S.date = s; schedule(); } }
@@ -719,12 +788,11 @@ $('c-prev').addEventListener('click', () => shiftYear(-1));
 $('c-next').addEventListener('click', () => shiftYear(1));
 $('cm-rebate').addEventListener('click', () => { S.cmode = 'rebate'; schedule(); });
 $('cm-loan').addEventListener('click', () => { S.cmode = 'loan'; schedule(); });
-$('r-grid').addEventListener('change', ev => {
-  const inp = ev.target.closest('input[data-card]'); if (!inp) return;
-  const raw = inp.value.trim(), v = raw ? calc(raw) : 0, y = S.year;
-  if (!Number.isFinite(v)) { toast('回饋金額請填數字'); inp.value = ''; schedule(); return; }
-  writeYear(y, { rebates: { [inp.dataset.card]: { [inp.dataset.m]: v } } }).catch(e => { toastErr(e); schedule(); });
-});
+$('r-grid').addEventListener('change', onGridChange);
+$('fx-grid').addEventListener('change', onGridChange);
+$('fx-grid').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('input')) ev.target.blur(); });
+$('fx-prev').addEventListener('click', () => shiftYear(-1));
+$('fx-next').addEventListener('click', () => shiftYear(1));
 $('r-grid').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('input')) ev.target.blur(); });
 
 /* ---------- 匯出 ---------- */
@@ -742,7 +810,7 @@ $('x-json').addEventListener('click', async () => {
   if (!db) return toast('目前連不上資料庫。');
   try {
     const months = await allMonths();
-    await save(`記帳本備份-${todayStr()}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), config: { cats: cats(), cards: cards() }, years: D.years, months }, null, 1));
+    await save(`記帳本備份-${todayStr()}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), config: { cats: cats(), cards: cards(), fixed: fixedItems() }, years: D.years, months }, null, 1));
   } catch (e) { toast('備份沒有成功，請再試一次。'); }
 });
 const csvCell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s) && isNaN(Number(s))) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -764,12 +832,28 @@ $('x-file').addEventListener('change', async ev => {
   if (!isObj(data)) return toast('這個檔案不是記帳本的備份檔（JSON）。');
   const months = Object.entries(isObj(data.months) ? data.months : {}).filter(([id, d]) => /^\d{4}-\d{2}$/.test(id) && isObj(d));
   const years = Object.entries(isObj(data.years) ? data.years : {}).filter(([id, d]) => /^\d{4}$/.test(id) && isObj(d));
+  if (data.merge === true) {
+    // 修正檔：只更新檔案裡列出的欄位，其他資料不動
+    if (!years.length && !months.length) return toast('修正檔裡沒有可以套用的內容。');
+    return toast('這是修正檔：只會更新檔案裡列出的項目，其他資料都不動。', '確定套用', () => {
+      const jobs = [];
+      years.forEach(([id, d]) => jobs.push(db.doc('years/' + id).update(d)));
+      months.forEach(([id, d]) => jobs.push(db.doc('months/' + id).update(d)));
+      pending++; updateStatus();
+      toast('修正已套用，正在上傳到雲端…');
+      Promise.all(jobs).then(() => { pending--; updateStatus(); toast('修正完成。'); }, e => { pending--; updateStatus(); toastErr(e); });
+    }, 30000);
+  }
   const cfg = isObj(data.config) && Array.isArray(data.config.cats) ? data.config : null;
   if (!months.length && !years.length && !cfg) return toast('備份檔裡沒有可以匯入的資料。');
   const n = months.reduce((a, [, d]) => a + Object.values(isObj(d.e) ? d.e : {}).filter(e => e && !e.x).length, 0);
   toast(`備份裡有 ${months.length} 個月、${n} 筆紀錄。匯入會覆蓋這些月份現有的資料。`, '確定匯入', () => {
     const jobs = [];
-    if (cfg) jobs.push(db.doc('book/config').set({ cats: cfg.cats, cards: Array.isArray(cfg.cards) ? cfg.cards : [] }));
+    if (cfg) {
+      const body = { cats: cfg.cats, cards: Array.isArray(cfg.cards) ? cfg.cards : [] };
+      if (Array.isArray(cfg.fixed)) body.fixed = cfg.fixed;
+      jobs.push(db.doc('book/config').set(body));
+    }
     years.forEach(([id, d]) => jobs.push(db.doc('years/' + id).set(d)));
     months.forEach(([id, d]) => jobs.push(db.doc('months/' + id).set(d)));
     pending++; updateStatus();
@@ -840,10 +924,13 @@ function buildWorkbook(XLSX, y) {
   st.sp.forEach(s => sa.push([String(s.name || ''), num(s.a), s.k === 'in' ? '收入' : (s.k === 'memo' ? '備忘' : '支出')]));
   sa.push([]);
   sa.push(['AVG（有紀錄的月份）', st.avg]);
-  sa.push(['SUM（每月總結＋特別項目支出）', r2(st.daily + st.spOut)]);
-  if (st.spIn) sa.push(['收入', st.spIn]);
+  sa.push(['固定支出', st.fixed]);
+  sa.push(['信貸費用', st.loan.fees]);
+  sa.push(['信貸利息', st.loan.interest]);
+  sa.push(['SUM（每月總結＋特別項目支出＋固定支出＋信貸費用與利息）', st.total]);
+  if (st.hasIn) sa.push(['收入', st.spIn]);
   sa.push(['信用卡回饋', rebateTotal(y)]);
-  const wsS = XLSX.utils.aoa_to_sheet(sa); wsS['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 8 }, { wch: 10 }];
+  const wsS = XLSX.utils.aoa_to_sheet(sa); wsS['!cols'] = [{ wch: 52 }, { wch: 12 }, { wch: 8 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, wsS, 'SUM');
   // 類別 × 月份
   const ca = [['類別', ...[...Array(12)].map((_, i) => `${i + 1}月`), '合計']];
@@ -851,8 +938,8 @@ function buildWorkbook(XLSX, y) {
   ca.push(['當月總結', ...st.months, st.daily]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ca), '類別統計');
   // 信用貸款
-  const la = [['月份', '項目', '金額']];
-  live(yearDoc(y).loans).slice().sort((a, b) => num(a.m) - num(b.m) || num(a.o) - num(b.o)).forEach(l => la.push([`${y}/${num(l.m)}`, String(l.item || ''), num(l.a) || null]));
+  const la = [['月份', '項目', '金額', '種類', '其中利息']];
+  live(yearDoc(y).loans).slice().sort((a, b) => num(a.m) - num(b.m) || num(a.o) - num(b.o)).forEach(l => la.push([`${y}/${num(l.m)}`, String(l.item || ''), num(l.a) || null, loanKind(l) === 'fee' ? '費用' : '每月還款', loanKind(l) === 'pay' && num(l.i) ? num(l.i) : null]));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(la), '信用貸款');
   // 信用卡回饋
   const reb = yearDoc(y).rebates || {}, kc = cards();
@@ -860,6 +947,12 @@ function buildWorkbook(XLSX, y) {
   for (let m = 1; m <= 12; m++) { const arr = kc.map(c => num((reb[c.id] || {})[String(m)]) || null); ra.push([`${m}月`, ...arr, r2(arr.reduce((a, b) => a + (b || 0), 0))]); }
   ra.push(['合計', ...kc.map(c => r2(Object.values(reb[c.id] || {}).reduce((a, b) => a + num(b), 0))), rebateTotal(y)]);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(ra), '信用卡回饋');
+  // 固定支出
+  const fx = yearDoc(y).fixed || {}, fc = fixedItems();
+  const fa = [['月份', ...fc.map(c => c.name), '合計']];
+  for (let m = 1; m <= 12; m++) { const arr = fc.map(c => num((fx[c.id] || {})[String(m)]) || null); fa.push([`${m}月`, ...arr, r2(arr.reduce((a, b) => a + (b || 0), 0))]); }
+  fa.push(['合計', ...fc.map(c => r2(Object.values(fx[c.id] || {}).reduce((a, b) => a + num(b), 0))), fixedTotal(y)]);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(fa), '固定支出');
   return wb;
 }
 $('x-xlsx').addEventListener('click', async () => {

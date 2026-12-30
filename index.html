@@ -43,7 +43,7 @@ h1,h2,h3{margin:0;text-wrap:balance}
 .sync[data-s="ok"]::before{background:var(--accent)}
 .sync[data-s="stale"],.sync[data-s="off"]{color:var(--warn)}
 .sync[data-s="stale"]::before,.sync[data-s="off"]::before{background:var(--warn)}
-.tabs{grid-row:3;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line)}
+.tabs{grid-row:3;display:grid;grid-template-columns:repeat(6,1fr);background:var(--card);border-top:1px solid var(--line)}
 .tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 9px;font-size:11px;color:var(--muted);text-decoration:none;border-top:2px solid transparent;margin-top:-1px}
 .tabs a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .tabs a[aria-current="page"]{color:var(--accent);border-top-color:var(--accent);font-weight:700}
@@ -83,7 +83,7 @@ main{grid-row:2;overflow:auto;min-width:0}
 .tile.main{border-color:var(--accent);background:var(--soft)}
 .rows{list-style:none;margin:0;padding:0}
 .rows>li{border-top:1px solid var(--line)}
-.row{display:flex;align-items:baseline;gap:10px;width:100%;padding:10px 14px;background:none;border:0;text-align:left;cursor:pointer}
+.row{display:flex;align-items:baseline;gap:10px;width:100%;padding:10px 14px;background:none;border:0;text-align:left;cursor:pointer;user-select:text;-webkit-user-select:text}
 .row:hover{background:var(--soft)}
 .row .t{flex:none;font-weight:500}
 .row .n{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
@@ -116,6 +116,7 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
     <a href="#add" data-v="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>記帳</a>
     <a href="#month" data-v="month"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>月報</a>
     <a href="#year" data-v="year"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg>年度</a>
+    <a href="#fixed" data-v="fixed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/></svg>固定支出</a>
     <a href="#cards" data-v="cards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18M7 15h4"/></svg>卡與貸</a>
     <a href="#manage" data-v="manage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>設定</a>
   </nav>
@@ -222,6 +223,19 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
       <div class="card"><div class="sec-h"><h2>特別項目</h2><button type="button" class="btn small" id="sp-add">新增</button></div><p class="hint" style="margin:0;padding:0 14px 8px">不在每日記帳裡的大筆收支，例如旅遊、3C、所得稅。支出會計入年度總支出。</p><ul class="rows" id="y-specials"></ul></div>
     </section>
 
+    <!-- 固定支出 -->
+    <section id="v-fixed" class="view" hidden>
+      <div class="step">
+        <button type="button" class="btn" id="fx-prev" aria-label="前一年">‹</button>
+        <span class="lab" id="fx-label"></span>
+        <button type="button" class="btn" id="fx-next" aria-label="後一年">›</button>
+      </div>
+      <div class="tiles" id="fx-tiles"></div>
+      <div class="card"><div class="sec-h"><h2>每月固定支出</h2><small>直接點格子輸入，離開格子就會儲存</small></div>
+        <p class="hint" style="margin:0;padding:0 14px 8px">每個月固定要付、但不在每日記帳裡的錢，例如房租。會計入年度總支出，不會算進當月總結。項目可以到「設定」增減。</p>
+        <div class="scroll reb" id="fx-grid"></div></div>
+    </section>
+
     <!-- 卡與貸 -->
     <style>
     .reb input{width:5.2em;min-height:34px;text-align:right;border:1px solid transparent;border-radius:6px;background:transparent;font-family:var(--f-num);padding:0 6px}
@@ -256,6 +270,7 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
     <section id="v-manage" class="view" hidden>
       <div class="card"><div class="sec-h"><h2>類別</h2><button type="button" class="btn small" id="cat-add">新增類別</button></div><p class="hint" style="margin:0;padding:0 14px 8px">順序就是記帳頁按鈕和表格欄位的順序。隱藏的類別不會出現在記帳頁，舊紀錄照樣保留。</p><ul class="rows" id="cat-list"></ul></div>
       <div class="card"><div class="sec-h"><h2>信用卡</h2><button type="button" class="btn small" id="card-add">新增卡片</button></div><ul class="rows" id="card-list"></ul></div>
+      <div class="card"><div class="sec-h"><h2>固定支出項目</h2><button type="button" class="btn small" id="fixed-add">新增項目</button></div><ul class="rows" id="fixed-list"></ul></div>
       <div class="card"><div class="sec-h"><h2>帳號</h2><button type="button" class="btn small" id="acct-out">登出</button></div><p class="hint" style="margin:0;padding:0 14px 14px">目前登入：<span id="acct">–</span>。資料存在你自己的 Firebase 專案裡，只有這個帳號讀得到。</p></div>
       <div class="card"><div class="sec-h"><h2>匯出與備份</h2><small id="x-year"></small></div>
         <p class="hint" style="margin:0;padding:0 14px 10px">Excel 會照你原本的格式產生：1–12 月分頁、SUM、信用貸款、信用卡回饋。</p>
@@ -292,7 +307,9 @@ dialog h2{font-size:16px}
   <h2 id="l-title">信用貸款紀錄</h2>
   <label class="field"><span>月份</span><select class="inp" id="l-month"></select></label>
   <label class="field"><span>項目</span><input class="inp" type="text" id="l-item" list="l-items" maxlength="40" autocomplete="off"><datalist id="l-items"></datalist></label>
+  <label class="field"><span>種類</span><select class="inp" id="l-kind"><option value="pay">每月還款（只有利息算支出）</option><option value="fee">費用（開辦費、匯費等，全額算支出）</option></select></label>
   <label class="field"><span>金額</span><input class="inp num" type="text" inputmode="decimal" id="l-amt" autocomplete="off"></label>
+  <label class="field" id="l-int-w"><span>其中利息（可之後再補）</span><input class="inp num" type="text" inputmode="decimal" id="l-int" autocomplete="off"></label>
   <div class="err" id="l-err" role="alert"></div>
   <div class="d-btns"><button type="button" class="btn danger" id="l-del">刪除</button><span class="sp"></span><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary">儲存</button></div>
 </form></dialog>
@@ -325,7 +342,7 @@ dialog h2{font-size:16px}
 </div></div>
 <div id="toast" role="status" hidden><span id="toast-t"></span><button type="button" id="toast-a" hidden></button></div>
 
-<script type="module" src="store.js"></script>
-<script defer src="app.js"></script>
+<script type="module" src="store.js?v=2"></script>
+<script defer src="app.js?v=2"></script>
 </body>
 </html>
