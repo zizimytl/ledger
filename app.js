@@ -69,7 +69,7 @@ const DEFAULT_CATS = [
 ];
 const VIEWS = ['add', 'month', 'year', 'fixed', 'cards', 'manage'];
 const now0 = new Date();
-const S = { view: 'add', date: ymd(now0), ym: ymd(now0).slice(0, 7), year: now0.getFullYear(), mmode: 'list', cmode: 'rebate', cat: '' };
+const S = { view: 'add', date: ymd(now0), ym: ymd(now0).slice(0, 7), year: now0.getFullYear(), mmode: 'list', cmode: 'rebate', cat: '', sel: null };
 const D = { months: {}, years: {}, config: null, got: { m: false, y: false, c: false }, fresh: { m: false, y: false, c: false } };
 let db = null, dl = null, dbTried = false, dead = false, slow = false, pending = 0, minYear = 0, unsubM = null, loadTimer = 0;
 const known = {};
@@ -301,6 +301,7 @@ function renderMonth() {
   if (!D.got.m) {
     $('m-tiles').replaceChildren(tile('當月總結', '–'));
     $('m-bars').replaceChildren(); $('m-catnote').textContent = '';
+    $('m-body').dataset.sig = '';
     return $('m-body').replaceChildren(h('div', { class: 'empty' }, loadingRow().textContent));
   }
   const es = entriesOf(S.ym), total = sum(es), meals = mealSet();
@@ -336,6 +337,7 @@ function renderMonth() {
   const goDay = d => { S.date = `${S.ym}-${pad(d)}`; go('add'); };
   const dayLabel = d => { const w = new Date(y, m - 1, d).getDay(); return [`${m}/${d} `, h('span', { class: (w === 0 || w === 6) ? 'hol' : '' }, WD[w])]; };
   if (S.mmode === 'list') {
+    $('m-body').dataset.sig = '';
     const top = Math.max(lastDay, ...byDay.keys(), 0);
     if (!top) return $('m-body').replaceChildren(h('div', { class: 'empty' }, '這個月還沒有紀錄。'));
     const items = [];
@@ -347,29 +349,136 @@ function renderMonth() {
     }
     return $('m-body').replaceChildren(h('ul', { class: 'rows' }, items));
   }
-  // 表格：和原本 Excel 一樣，日期一列、類別一欄
+  renderMonthTable(y, m, es, dim, goDay, dayLabel);
+}
+
+/* 月報的表格：和原本 Excel 一樣，日期一列、類別一欄，格子可以直接輸入。
+   一格可以有好幾筆（打 40+50 就是兩筆），每筆各有備註，選到格子時在上方的備註列編輯。 */
+const plain = n => String(r2(n));
+function renderMonthTable(y, m, es, dim, goDay, dayLabel) {
+  const body = $('m-body');
   const used = new Set(es.map(e => e.c));
   const cols = cats().filter(c => !c.hidden || used.has(c.id));
   used.forEach(id => { if (!cols.find(c => c.id === id)) cols.push({ id, name: catName(id) }); });
-  const thead = h('thead', null, h('tr', null, h('th', null, '日期'), cols.map(c => h('th', null, c.name)), h('th', { class: 'sum' }, '當日總結')));
-  const tb = h('tbody');
-  for (let d = 1; d <= dim; d++) {
-    const de = byDay.get(d) || [];
-    tb.append(h('tr', null,
-      h('td', null, h('button', { type: 'button', class: 'linkish', onclick: () => goDay(d) }, dayLabel(d))),
-      cols.map(c => {
-        const ce = de.filter(e => e.c === c.id);
-        if (!ce.length) return h('td');
-        const notes = ce.filter(e => e.n).map(e => (ce.length > 1 ? `${fmt(e.a)} ${e.n}` : e.n)).join('\n');
-        return h('td', notes ? { title: notes, class: 'noted' } : null, fmt(sum(ce)));
-      }),
-      h('td', { class: 'sum' }, de.length ? fmt(sum(de)) : '')));
+  const sig = S.ym + '|' + cols.map(c => c.id + ':' + c.name).join('|');
+  if (body.dataset.sig !== sig) {
+    if (body.dataset.ym !== S.ym) S.sel = null;
+    body.dataset.sig = sig; body.dataset.ym = S.ym;
+    const today = todayStr();
+    const thead = h('thead', null, h('tr', null, h('th', null, '日期'), cols.map(c => h('th', null, c.name)), h('th', { class: 'sum' }, '當日總結')));
+    const tb = h('tbody');
+    for (let d = 1; d <= dim; d++) tb.append(h('tr', { id: `mr-${d}`, class: `${S.ym}-${pad(d)}` === today ? 'today' : null },
+      h('td', null, h('button', { type: 'button', class: 'linkish', title: '到記帳頁看這一天', onclick: () => goDay(d) }, dayLabel(d))),
+      cols.map(c => h('td', { class: 'cell' }, h('input', { type: 'text', inputmode: 'decimal', id: `mc-${d}-${c.id}`, 'data-d': String(d), 'data-c': c.id, autocomplete: 'off', 'aria-label': `${m}/${d} ${c.name}` }))),
+      h('td', { class: 'sum', id: `mt-${d}` })));
+    tb.append(h('tr', { class: 'tot' }, h('td', null, '單項總結'), cols.map(c => h('td', { id: `mf-${c.id}` })), h('td', { class: 'sum', id: 'mf-all' })));
+    body.replaceChildren(h('div', { class: 'notebar', id: 'm-note' }),
+      h('div', { style: 'max-height:72vh;overflow:auto' }, h('table', { class: 'grid' }, thead, tb)));
   }
-  tb.append(h('tr', { class: 'tot' }, h('td', null, '單項總結'),
-    cols.map(c => { const o = by.get(c.id); return h('td', null, o ? fmt(o.a) : '0'); }), h('td', { class: 'sum' }, fmt(total))));
-  $('m-body').replaceChildren(h('div', { style: 'max-height:70vh;overflow:auto' }, h('table', { class: 'grid' }, thead, tb)),
-    h('p', { class: 'hint', style: 'margin:0;padding:8px 14px 12px' }, '有底線的金額有備註，滑鼠移上去可以看；點日期可以到那一天修改。'));
+  const byCell = new Map();
+  es.forEach(e => { const k = e.d + '|' + e.c; if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(e); });
+  const colT = {};
+  let all = 0;
+  for (let d = 1; d <= dim; d++) {
+    let dayT = 0, any = false;
+    cols.forEach(c => {
+      const list = byCell.get(d + '|' + c.id) || [], inp = $(`mc-${d}-${c.id}`);
+      const t = sum(list), disp = list.length ? plain(t) : '';
+      if (list.length) { any = true; dayT += t; colT[c.id] = (colT[c.id] || 0) + t; }
+      inp.dataset.disp = disp;
+      inp.dataset.expr = list.length > 1 && list.every(e => e.a > 0) ? list.map(e => plain(e.a)).join('+') : disp;
+      const notes = list.filter(e => e.n).map(e => (list.length > 1 ? `${plain(e.a)} ${e.n}` : e.n)).join('\n');
+      inp.classList.toggle('noted', !!notes);
+      if (notes) inp.title = notes; else inp.removeAttribute('title');
+      if (document.activeElement !== inp && inp.value !== disp) inp.value = disp;
+    });
+    $(`mt-${d}`).textContent = any ? fmt(dayT) : '';
+    all += dayT;
+  }
+  cols.forEach(c => { $(`mf-${c.id}`).textContent = fmt(colT[c.id] || 0); });
+  $('mf-all').textContent = fmt(all);
+  markSel(); renderNoteBar();
 }
+function markSel() {
+  document.querySelectorAll('#m-body td.cell.sel').forEach(td => td.classList.remove('sel'));
+  const inp = S.sel && $(`mc-${S.sel.d}-${S.sel.c}`);
+  if (inp) inp.parentNode.classList.add('sel');
+}
+let noteSig = null;
+function renderNoteBar() {
+  const bar = $('m-note');
+  if (!bar || bar.contains(document.activeElement)) return; // 正在打備註時不要重畫
+  const sel = S.sel;
+  const list = sel ? entriesOf(S.ym).filter(e => e.d === sel.d && e.c === sel.c) : [];
+  const sig = S.ym + '|' + (sel ? sel.d + '|' + sel.c + '|' + list.map(e => e.id + ':' + e.a + ':' + e.n).join(',') : '');
+  if (sig === noteSig && bar.childNodes.length) return;
+  noteSig = sig;
+  if (!sel) return bar.replaceChildren(h('span', { class: 'hint' }, '點格子直接打金額，一格有好幾筆就打 40+50。Enter 或方向鍵換格，Esc 取消。選到的格子可以在這裡寫備註。'));
+  const y = Number(S.ym.slice(0, 4)), m = Number(S.ym.slice(5, 7));
+  const head = h('b', null, `${m}/${sel.d}（${WD[new Date(y, m - 1, sel.d).getDay()]}）${catName(sel.c)}`);
+  if (!list.length) return bar.replaceChildren(head, h('span', { class: 'hint' }, '這格還沒有金額，打了金額之後可以在這裡加備註。'));
+  bar.replaceChildren(head, ...list.map(e => h('label', { class: 'nb' }, h('span', { class: 'num' }, plain(e.a)),
+    h('input', { class: 'inp', type: 'text', maxlength: '200', placeholder: '備註', value: e.n, 'data-id': e.id, 'aria-label': `${plain(e.a)} 的備註`, autocomplete: 'off' }))));
+}
+// 把一格輸入的內容寫回去：依序對應原有的幾筆，金額不同就改、多的新增、少的刪除
+function commitCell(ym, d, cid, text) {
+  const cur = entriesOf(ym).filter(e => e.d === d && e.c === cid);
+  const norm = String(text || '').replace(/[\s,，$]/g, '').replace(/＋/g, '+').replace(/^=/, '');
+  let adds;
+  if (!norm) adds = [];
+  else if (/^\+?\d+(?:\.\d+)?(?:\+\d+(?:\.\d+)?)*$/.test(norm)) adds = norm.replace(/^\+/, '').split('+').map(v => r2(Number(v))).filter(v => v !== 0);
+  else { const v = calc(norm); if (!Number.isFinite(v)) return null; adds = v === 0 ? [] : [v]; }
+  const patch = {}, removed = [];
+  const n = Math.max(cur.length, adds.length);
+  for (let i = 0; i < n; i++) {
+    if (i < cur.length && i < adds.length) { if (cur[i].a !== adds[i]) patch[cur[i].id] = { a: adds[i] }; }
+    else if (i < adds.length) patch[newId() + i] = { d, c: cid, a: adds[i], t: Date.now() + i };
+    else { patch[cur[i].id] = { x: 1 }; removed.push(cur[i]); }
+  }
+  if (Object.keys(patch).length) {
+    const head = { y: Number(ym.slice(0, 4)), m: Number(ym.slice(5, 7)) };
+    write('months/' + ym, { ...head, e: patch }).catch(toastErr);
+    if (!adds.length && removed.length) {
+      const undo = {}; removed.forEach(e => { undo[e.id] = { x: 0 }; });
+      toast(`已清除 ${head.m}/${d} ${catName(cid)} ${money(sum(removed))}`, '復原', () => write('months/' + ym, { ...head, e: undo }).catch(toastErr));
+    }
+  }
+  return adds;
+}
+$('m-body').addEventListener('focusin', ev => {
+  const inp = ev.target.closest('input[data-c]'); if (!inp) return;
+  inp.value = inp.dataset.expr || ''; inp.select();
+  S.sel = { d: Number(inp.dataset.d), c: inp.dataset.c };
+  markSel(); renderNoteBar();
+});
+$('m-body').addEventListener('focusout', ev => {
+  const inp = ev.target.closest('input[data-c]');
+  if (!inp) { if (ev.target.closest('#m-note')) setTimeout(renderNoteBar, 0); return; }
+  const text = inp.value.trim();
+  if (text === (inp.dataset.expr || '')) { inp.value = inp.dataset.disp || ''; return; }
+  if (!db || dead) { toast('目前連不上資料庫，沒辦法儲存。'); inp.value = inp.dataset.disp || ''; return; }
+  const adds = commitCell(S.ym, Number(inp.dataset.d), inp.dataset.c, text);
+  if (adds === null) { toast('這格請打數字，或像 40+50 這樣的算式。'); inp.value = inp.dataset.disp || ''; return; }
+  inp.value = adds.length ? plain(adds.reduce((a, b) => a + b, 0)) : '';
+});
+$('m-body').addEventListener('change', ev => {
+  const ni = ev.target.closest('#m-note input[data-id]'); if (!ni) return;
+  saveEntry(S.ym, ni.dataset.id, { n: ni.value.trim() }).catch(toastErr);
+});
+$('m-body').addEventListener('keydown', ev => {
+  if (ev.isComposing) return;
+  const inp = ev.target.closest('input[data-c]');
+  if (!inp) { if (ev.key === 'Enter' && ev.target.closest('#m-note')) ev.target.blur(); return; }
+  const row = inp.closest('tr'), cells = [...row.querySelectorAll('input[data-c]')], idx = cells.indexOf(inp), d = Number(inp.dataset.d);
+  const to = el => { if (el) { ev.preventDefault(); el.focus(); } };
+  const inRow = dd => { const r = $(`mr-${d + dd}`); return r ? r.querySelectorAll('input[data-c]')[idx] : null; };
+  const allSel = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+  if (ev.key === 'Enter' || ev.key === 'ArrowDown') { ev.preventDefault(); const nx = inRow(1); if (nx) nx.focus(); else inp.blur(); }
+  else if (ev.key === 'ArrowUp') to(inRow(-1));
+  else if (ev.key === 'ArrowLeft' && (allSel || inp.selectionEnd === 0)) to(cells[idx - 1]);
+  else if (ev.key === 'ArrowRight' && (allSel || inp.selectionStart === inp.value.length)) to(cells[idx + 1]);
+  else if (ev.key === 'Escape') { inp.value = inp.dataset.expr || ''; inp.blur(); }
+});
 
 /* ---------- 畫面：年度 ---------- */
 function yearStats(y) {
@@ -779,8 +888,9 @@ function shiftMonth(n) { const y = Number(S.ym.slice(0, 4)), m = Number(S.ym.sli
 $('m-prev').addEventListener('click', () => shiftMonth(-1));
 $('m-next').addEventListener('click', () => shiftMonth(1));
 $('m-now').addEventListener('click', () => { S.ym = todayStr().slice(0, 7); schedule(); });
-$('mm-list').addEventListener('click', () => { S.mmode = 'list'; schedule(); });
-$('mm-table').addEventListener('click', () => { S.mmode = 'table'; schedule(); });
+const setMode = mode => { S.mmode = mode; try { localStorage.setItem('ledger.mmode', mode); } catch (e) {} schedule(); };
+$('mm-list').addEventListener('click', () => setMode('list'));
+$('mm-table').addEventListener('click', () => setMode('table'));
 const shiftYear = n => { S.year = Math.min(2200, Math.max(2000, S.year + n)); schedule(); };
 $('y-prev').addEventListener('click', () => shiftYear(-1));
 $('y-next').addEventListener('click', () => shiftYear(1));
@@ -967,9 +1077,10 @@ $('x-xlsx').addEventListener('click', async () => {
 });
 
 /* ---------- 啟動 ---------- */
+const WIDE = !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches);
 function route() {
   const v = (location.hash || '').slice(1);
-  S.view = VIEWS.includes(v) ? v : 'add';
+  S.view = VIEWS.includes(v) ? v : (WIDE ? 'month' : 'add'); // 電腦預設開表格，手機預設開快速記帳
   schedule();
 }
 window.addEventListener('hashchange', route);
@@ -994,7 +1105,8 @@ function start(saved) {
   if (isYmd(s.date)) S.date = s.date;
   if (/^\d{4}-\d{2}$/.test(s.ym || '')) S.ym = s.ym;
   if (Number.isInteger(s.year)) S.year = s.year;
-  if (s.mmode === 'table') S.mmode = 'table';
+  let mode = null; try { mode = localStorage.getItem('ledger.mmode'); } catch (e) {}
+  S.mmode = (mode === 'list' || mode === 'table') ? mode : (WIDE ? 'table' : 'list');
   if (s.cmode === 'loan') S.cmode = 'loan';
   if (typeof s.cat === 'string') S.cat = s.cat;
   const dft = saved.draft || {};

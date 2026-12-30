@@ -180,6 +180,15 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
     .bars .p{color:var(--muted);font-size:12px}
     .dayrow .t{font-family:var(--f-num);min-width:4.6em}
     .up{color:var(--hol)} .down{color:var(--accent)}
+    table.grid td.cell{padding:0}
+    table.grid td.cell input{display:block;width:100%;min-width:3.6em;height:32px;border:0;border-radius:0;background:transparent;text-align:right;font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:13px;padding:0 8px;color:inherit}
+    table.grid td.cell input:focus{outline:2px solid var(--accent);outline-offset:-2px;background:var(--card)}
+    table.grid td.cell.sel{background:var(--soft)}
+    table.grid td.cell input.noted{text-decoration:underline dotted;text-underline-offset:3px}
+    table.grid tr.today td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+    .notebar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-height:52px;font-size:13px}
+    .notebar .nb{display:flex;align-items:center;gap:6px}
+    .notebar .nb .inp{min-height:34px;width:13em}
     </style>
     <section id="v-month" class="view" hidden>
       <div class="step">
@@ -189,11 +198,11 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
         <button type="button" class="btn small" id="m-now" hidden>回到本月</button>
       </div>
       <div class="tiles" id="m-tiles"></div>
-      <div class="card"><div class="sec-h"><h2>單項總結</h2><small id="m-catnote"></small></div><ul class="bars" id="m-bars"></ul></div>
       <div class="card">
         <div class="sec-h"><h2>每日紀錄</h2><div class="seg" role="group" aria-label="顯示方式"><button type="button" id="mm-list" aria-pressed="true">清單</button><button type="button" id="mm-table" aria-pressed="false">表格</button></div></div>
         <div id="m-body"></div>
       </div>
+      <div class="card"><div class="sec-h"><h2>單項總結</h2><small id="m-catnote"></small></div><ul class="bars" id="m-bars"></ul></div>
     </section>
 
     <!-- 年度 -->
@@ -342,7 +351,7 @@ dialog h2{font-size:16px}
 </div></div>
 <div id="toast" role="status" hidden><span id="toast-t"></span><button type="button" id="toast-a" hidden></button></div>
 
-<script type="module" src="store.js?v=2"></script>
-<script defer src="app.js?v=2"></script>
+<script type="module" src="store.js?v=3"></script>
+<script defer src="app.js?v=3"></script>
 </body>
 </html>
