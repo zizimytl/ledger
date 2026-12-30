@@ -1,4 +1,4 @@
-# ledger｜個人記帳本
+# ledger｜維界帳本
 
 一個自己用的記帳系統：每天依類別記支出，自動算當日總結、單項總結、三餐合計、當月總結，另有年度總覽、固定支出、信用卡回饋、信用貸款。手機和電腦共用同一份資料。
 
@@ -27,7 +27,7 @@ Firebase 專案掛在帳本主人自己的 Google 帳號下，方案是免費的
 | `firebase-config.js` | Firebase 網頁設定。這些值本來就是公開的，資料靠安全規則保護 |
 | `manifest.webmanifest`、`icon-*.png`、`apple-touch-icon.png` | 手機「加到主畫面」用 |
 
-`index.html` 載入腳本時帶了版本參數（例如 `app.js?v=3`）。**每次改 `app.js` 或 `store.js` 都要把這個數字加一**，否則瀏覽器會拿到快取的舊檔。
+`index.html` 載入腳本時帶了版本參數（例如 `app.js?v=6`）。**每次改 `app.js` 或 `store.js` 都要把這個數字加一**，否則瀏覽器會拿到快取的舊檔。
 
 ## 資料模型
 

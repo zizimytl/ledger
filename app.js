@@ -1,4 +1,4 @@
-/* 個人記帳本（GitHub Pages + Firebase 版）
+/* 維界帳本（GitHub Pages + Firebase 版）
    資料存在自己的 Firebase 專案（Firestore），路徑都在 users/<登入者 uid>/ 底下：
      book/config      { cats:[{id,name,meal?,hidden?}], cards:[{id,name,hidden?}] }
      months/YYYY-MM   { y, m, e:{ <id>:{ d:日, c:類別id, a:金額, n?:備註, t?:建立時間, x?:1 已刪除 } } }

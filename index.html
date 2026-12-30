@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>個人記帳本</title>
+<title>維界帳本</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#23408f">
 <script>try{document.documentElement.dataset.palette=localStorage.getItem("ledger.palette")||"navy"}catch(e){document.documentElement.dataset.palette="navy"}</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="記帳本">
+<meta name="apple-mobile-web-app-title" content="維界帳本">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -122,7 +122,7 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
 
 <div class="app">
   <header class="bar">
-    <h1>個人記帳本</h1>
+    <h1>維界帳本</h1>
     <span id="sync" class="sync" data-s="load" role="status">連線中…</span>
   </header>
   <nav class="tabs" aria-label="主選單">
@@ -364,13 +364,13 @@ dialog h2{font-size:16px}
 .gate p{margin:0;color:var(--muted);font-size:13px}
 </style>
 <div id="gate" class="gate" hidden><div class="card">
-  <h2>個人記帳本</h2>
+  <h2>維界帳本</h2>
   <p id="gate-msg">用你自己的 Google 帳號登入後就能記帳。</p>
   <button type="button" class="btn primary" id="gate-in">用 Google 帳號登入</button>
 </div></div>
 <div id="toast" role="status" hidden><span id="toast-t"></span><button type="button" id="toast-a" hidden></button></div>
 
-<script type="module" src="store.js?v=5"></script>
-<script defer src="app.js?v=5"></script>
+<script type="module" src="store.js?v=6"></script>
+<script defer src="app.js?v=6"></script>
 </body>
 </html>

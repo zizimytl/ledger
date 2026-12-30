@@ -1,6 +1,6 @@
 {
-  "name": "個人記帳本",
-  "short_name": "記帳本",
+  "name": "維界帳本",
+  "short_name": "維界帳本",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
