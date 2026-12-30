@@ -221,7 +221,10 @@ function render() {
   memo = new Map();
   ensureYears();
   for (const v of VIEWS) $('v-' + v).hidden = v !== S.view;
-  document.querySelectorAll('.tabs a').forEach(a => { if (a.dataset.v === S.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const navView = S.view === 'add' ? 'month' : S.view; // 快速記帳和表格是同一個「記帳」分頁的兩種方式
+  document.querySelectorAll('.tabs a').forEach(a => { if (a.dataset.v === navView) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const curMode = S.view === 'add' ? 'quick' : S.mmode;
+  document.querySelectorAll('.seg.modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === curMode ? 'true' : 'false'));
   updateStatus();
   ({ add: renderAdd, month: renderMonth, year: renderYear, fixed: renderFixed, cards: renderCards, manage: renderManage })[S.view]();
 }
@@ -296,8 +299,7 @@ function renderMonth() {
   $('m-label').textContent = `${y} 年 ${m} 月`;
   const nowYm = todayStr().slice(0, 7);
   $('m-now').hidden = S.ym === nowYm;
-  $('mm-list').setAttribute('aria-pressed', S.mmode === 'list');
-  $('mm-table').setAttribute('aria-pressed', S.mmode === 'table');
+  $('m-modehint').textContent = S.mmode === 'table' ? '點格子直接輸入' : '點某一天可以看明細、修改';
   if (!D.got.m) {
     $('m-tiles').replaceChildren(tile('當月總結', '–'));
     $('m-bars').replaceChildren(); $('m-catnote').textContent = '';
@@ -888,9 +890,18 @@ function shiftMonth(n) { const y = Number(S.ym.slice(0, 4)), m = Number(S.ym.sli
 $('m-prev').addEventListener('click', () => shiftMonth(-1));
 $('m-next').addEventListener('click', () => shiftMonth(1));
 $('m-now').addEventListener('click', () => { S.ym = todayStr().slice(0, 7); schedule(); });
-const setMode = mode => { S.mmode = mode; try { localStorage.setItem('ledger.mmode', mode); } catch (e) {} schedule(); };
-$('mm-list').addEventListener('click', () => setMode('list'));
-$('mm-table').addEventListener('click', () => setMode('table'));
+// 記帳的三種方式：表格（像 Excel）、清單、快速記帳（手機用的表單）
+function setMode(mode) {
+  try { localStorage.setItem('ledger.mmode', mode); } catch (e) {}
+  if (mode === 'quick') {
+    if (S.date.slice(0, 7) !== S.ym) S.date = S.ym === todayStr().slice(0, 7) ? todayStr() : S.ym + '-01';
+    return go('add');
+  }
+  S.mmode = mode;
+  if (S.view === 'add') S.ym = S.date.slice(0, 7);
+  go('month');
+}
+document.querySelectorAll('.seg.modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 const shiftYear = n => { S.year = Math.min(2200, Math.max(2000, S.year + n)); schedule(); };
 $('y-prev').addEventListener('click', () => shiftYear(-1));
 $('y-next').addEventListener('click', () => shiftYear(1));
@@ -1078,9 +1089,14 @@ $('x-xlsx').addEventListener('click', async () => {
 
 /* ---------- 啟動 ---------- */
 const WIDE = !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches);
+// 上次用的記帳方式；沒有紀錄時，電腦開表格、手機開快速記帳
+function startMode() {
+  let mode = null; try { mode = localStorage.getItem('ledger.mmode'); } catch (e) {}
+  return ['table', 'list', 'quick'].includes(mode) ? mode : (WIDE ? 'table' : 'quick');
+}
 function route() {
   const v = (location.hash || '').slice(1);
-  S.view = VIEWS.includes(v) ? v : (WIDE ? 'month' : 'add'); // 電腦預設開表格，手機預設開快速記帳
+  S.view = VIEWS.includes(v) ? v : (startMode() === 'quick' ? 'add' : 'month');
   schedule();
 }
 window.addEventListener('hashchange', route);
@@ -1105,8 +1121,7 @@ function start(saved) {
   if (isYmd(s.date)) S.date = s.date;
   if (/^\d{4}-\d{2}$/.test(s.ym || '')) S.ym = s.ym;
   if (Number.isInteger(s.year)) S.year = s.year;
-  let mode = null; try { mode = localStorage.getItem('ledger.mmode'); } catch (e) {}
-  S.mmode = (mode === 'list' || mode === 'table') ? mode : (WIDE ? 'table' : 'list');
+  S.mmode = startMode() === 'list' ? 'list' : 'table';
   if (s.cmode === 'loan') S.cmode = 'loan';
   if (typeof s.cat === 'string') S.cat = s.cat;
   const dft = saved.draft || {};
