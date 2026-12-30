@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>個人記帳本</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0c6a5e">
+<meta name="theme-color" content="#23408f">
+<script>try{document.documentElement.dataset.palette=localStorage.getItem("ledger.palette")||"navy"}catch(e){document.documentElement.dataset.palette="navy"}</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="記帳本">
@@ -20,6 +21,17 @@
   --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; --f-num:"IBM Plex Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace; }
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ color-scheme:dark; --paper:#0f171a; --card:#172226; --ink:#e4ecee; --muted:#93a4ab; --line:#2a393f; --accent:#56c4b3; --on-accent:#06231f; --soft:#1c3a37; --hol:#ff8a80; --warn:#f0b35a; } }
 :root[data-theme="dark"]{ color-scheme:dark; --paper:#0f171a; --card:#172226; --ink:#e4ecee; --muted:#93a4ab; --line:#2a393f; --accent:#56c4b3; --on-accent:#06231f; --soft:#1c3a37; --hol:#ff8a80; --warn:#f0b35a; }
+/* 配色：設定頁可以切換，選擇存在 localStorage 與 book/config.theme。沒有指定時用墨藍；teal 是最初的青綠，沿用上面 :root 的預設值 */
+:root[data-palette="navy"]{--paper:#eef1f6;--card:#ffffff;--ink:#141b2b;--muted:#566176;--line:#d5dbe6;--accent:#23408f;--on-accent:#ffffff;--soft:#e0e8f8}
+:root[data-palette="graphite"]{--paper:#f0f1f2;--card:#ffffff;--ink:#17191c;--muted:#5d6268;--line:#d8dadd;--accent:#2d3238;--on-accent:#ffffff;--soft:#e4e6e9}
+:root[data-palette="violet"]{--paper:#f1eff6;--card:#ffffff;--ink:#1c1730;--muted:#615a78;--line:#dad5e6;--accent:#56389c;--on-accent:#ffffff;--soft:#e9e2f7}
+:root[data-palette="coffee"]{--paper:#f3f0ec;--card:#ffffff;--ink:#231b14;--muted:#6b6157;--line:#dfd8cf;--accent:#7a4b22;--on-accent:#ffffff;--soft:#f1e5d8}
+@media (prefers-color-scheme:dark){
+  :root[data-palette="navy"]{--paper:#0d1220;--card:#151c2d;--ink:#e5eaf4;--muted:#93a0b8;--line:#283450;--accent:#8fb0ff;--on-accent:#0a1533;--soft:#1c2947}
+  :root[data-palette="graphite"]{--paper:#111214;--card:#1a1c1f;--ink:#e8e9eb;--muted:#9a9ea4;--line:#2e3135;--accent:#d5d8dc;--on-accent:#15171a;--soft:#2a2d31}
+  :root[data-palette="violet"]{--paper:#120f1d;--card:#1b172b;--ink:#e9e5f4;--muted:#a199b8;--line:#322a4d;--accent:#b9a2ff;--on-accent:#1b0f3d;--soft:#2a2147}
+  :root[data-palette="coffee"]{--paper:#16120e;--card:#1f1a15;--ink:#eee7df;--muted:#a89c8f;--line:#3a3128;--accent:#e0a871;--on-accent:#2a1806;--soft:#33281c}
+}
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font:400 15px/1.5 var(--f-body);-webkit-text-size-adjust:100%}
@@ -277,11 +289,16 @@ table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;b
     .mrow .t{flex:1;min-width:0;overflow-wrap:anywhere}
     .mrow .off{color:var(--muted);text-decoration:line-through}
     .exp{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 14px}
+    .pal{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 14px}
+    .pal button{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px 0 10px;border:1px solid var(--line);border-radius:20px;background:var(--card);cursor:pointer}
+    .pal button i{width:18px;height:18px;border-radius:50%;border:1px solid rgba(128,128,128,.4)}
+    .pal button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:700}
     </style>
     <section id="v-manage" class="view" hidden>
       <div class="card"><div class="sec-h"><h2>類別</h2><button type="button" class="btn small" id="cat-add">新增類別</button></div><p class="hint" style="margin:0;padding:0 14px 8px">順序就是記帳頁按鈕和表格欄位的順序。隱藏的類別不會出現在記帳頁，舊紀錄照樣保留。</p><ul class="rows" id="cat-list"></ul></div>
       <div class="card"><div class="sec-h"><h2>信用卡</h2><button type="button" class="btn small" id="card-add">新增卡片</button></div><ul class="rows" id="card-list"></ul></div>
       <div class="card"><div class="sec-h"><h2>固定支出項目</h2><button type="button" class="btn small" id="fixed-add">新增項目</button></div><ul class="rows" id="fixed-list"></ul></div>
+      <div class="card"><div class="sec-h"><h2>外觀</h2><small>選了馬上套用，手機和電腦會同步</small></div><div class="pal" id="pal-list"></div></div>
       <div class="card"><div class="sec-h"><h2>帳號</h2><button type="button" class="btn small" id="acct-out">登出</button></div><p class="hint" style="margin:0;padding:0 14px 14px">目前登入：<span id="acct">–</span>。資料存在你自己的 Firebase 專案裡，只有這個帳號讀得到。</p></div>
       <div class="card"><div class="sec-h"><h2>匯出與備份</h2><small id="x-year"></small></div>
         <p class="hint" style="margin:0;padding:0 14px 10px">Excel 會照你原本的格式產生：1–12 月分頁、SUM、信用貸款、信用卡回饋。</p>
@@ -353,7 +370,7 @@ dialog h2{font-size:16px}
 </div></div>
 <div id="toast" role="status" hidden><span id="toast-t"></span><button type="button" id="toast-a" hidden></button></div>
 
-<script type="module" src="store.js?v=4"></script>
-<script defer src="app.js?v=4"></script>
+<script type="module" src="store.js?v=5"></script>
+<script defer src="app.js?v=5"></script>
 </body>
 </html>

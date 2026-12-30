@@ -200,6 +200,7 @@ function ensureYears() {
 function subscribe() {
   db.doc('book/config').onSnapshot(s => {
     D.config = s.exists ? (s.data() || null) : null;
+    if (D.config && typeof D.config.theme === 'string' && D.config.theme !== curPalette() && PALETTES.some(p => p.id === D.config.theme)) applyPalette(D.config.theme);
     if (s.exists) known['book/config'] = true;
     D.got.c = true; D.fresh.c = isFresh(s); onData();
   }, onErr);
@@ -675,6 +676,32 @@ function renderLoans(y) {
   $('l-list').replaceChildren(...out);
 }
 
+/* ---------- 配色 ---------- */
+const PALETTES = [
+  { id: 'navy', name: '墨藍', dot: '#23408f', bar: '#23408f' },
+  { id: 'graphite', name: '石墨', dot: '#2d3238', bar: '#2d3238' },
+  { id: 'violet', name: '靛紫', dot: '#56389c', bar: '#56389c' },
+  { id: 'coffee', name: '咖啡', dot: '#7a4b22', bar: '#7a4b22' },
+  { id: 'teal', name: '青綠', dot: '#0c6a5e', bar: '#0c6a5e' },
+];
+const curPalette = () => document.documentElement.dataset.palette || 'navy';
+function applyPalette(id) {
+  const p = PALETTES.find(x => x.id === id) || PALETTES[0];
+  document.documentElement.dataset.palette = p.id;
+  try { localStorage.setItem('ledger.palette', p.id); } catch (e) {}
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', p.bar);
+}
+function renderPalettes() {
+  const box = $('pal-list'), cur = curPalette();
+  if (!box.childNodes.length) box.replaceChildren(...PALETTES.map(p => h('button', { type: 'button', 'data-pal': p.id, 'aria-pressed': 'false' }, h('i', { style: `background:${p.dot}` }), p.name)));
+  box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.pal === cur ? 'true' : 'false'));
+}
+$('pal-list').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-pal]'); if (!b) return;
+  applyPalette(b.dataset.pal); renderPalettes();
+  if (db && D.fresh.c) writeConfig({ theme: b.dataset.pal }).catch(() => {}); // 同步到其他裝置；還沒連上就先只存在這台
+});
+
 /* ---------- 畫面：設定 ---------- */
 function renderManage() {
   const ready = D.got.c;
@@ -687,6 +714,7 @@ function renderManage() {
   const cs = cards();
   $('card-list').replaceChildren(...(ready ? (cs.length ? mk(cs, 'cards') : [h('li', { class: 'empty' }, '還沒有信用卡。')]) : [loadingRow()]));
   $('fixed-list').replaceChildren(...(ready ? (fixedItems().length ? mk(fixedItems(), 'fixed') : [h('li', { class: 'empty' }, '還沒有固定支出項目。')]) : [loadingRow()]));
+  renderPalettes();
   $('x-year').textContent = `Excel 與 CSV 匯出 ${S.year} 年（到「年度」可切換年份）`;
   $('x-btns').hidden = !dl; $('x-none').hidden = !!dl || !dbTried;
 }
