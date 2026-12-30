@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>個人記帳本</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0c6a5e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="記帳本">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{ /* 版面：單一畫面的 App。上方標題列、中間可捲動內容、手機下方分頁列（900px 以上改成左側欄）。內容像綠格帳簿：橫線分列、金額等寬靠右。 */
+  --paper:#edf1f0; --card:#ffffff; --ink:#15222a; --muted:#586872; --line:#d3dcde; --accent:#0c6a5e; --on-accent:#ffffff; --soft:#dcedea; --hol:#b3261e; --warn:#8a5200;
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; --f-num:"IBM Plex Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace; }
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ color-scheme:dark; --paper:#0f171a; --card:#172226; --ink:#e4ecee; --muted:#93a4ab; --line:#2a393f; --accent:#56c4b3; --on-accent:#06231f; --soft:#1c3a37; --hol:#ff8a80; --warn:#f0b35a; } }
+:root[data-theme="dark"]{ color-scheme:dark; --paper:#0f171a; --card:#172226; --ink:#e4ecee; --muted:#93a4ab; --line:#2a393f; --accent:#56c4b3; --on-accent:#06231f; --soft:#1c3a37; --hol:#ff8a80; --warn:#f0b35a; }
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:400 15px/1.5 var(--f-body);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3{margin:0;text-wrap:balance}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.hol{color:var(--hol)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{height:100%;display:grid;grid-template-rows:auto 1fr auto;grid-template-columns:minmax(0,1fr)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.bar h1{font-size:17px;font-weight:700;letter-spacing:.04em}
+.sync{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.sync::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.sync[data-s="ok"]::before{background:var(--accent)}
+.sync[data-s="stale"],.sync[data-s="off"]{color:var(--warn)}
+.sync[data-s="stale"]::before,.sync[data-s="off"]::before{background:var(--warn)}
+.tabs{grid-row:3;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line)}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 9px;font-size:11px;color:var(--muted);text-decoration:none;border-top:2px solid transparent;margin-top:-1px}
+.tabs a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tabs a[aria-current="page"]{color:var(--accent);border-top-color:var(--accent);font-weight:700}
+main{grid-row:2;overflow:auto;min-width:0}
+.view{max-width:1080px;margin:0 auto;padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px}
+.notice{margin:12px 16px 0;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;color:var(--warn);font-size:13px;background:var(--card)}
+@media (min-width:900px){
+  .app{grid-template-columns:184px minmax(0,1fr);grid-template-rows:auto 1fr}
+  .bar{grid-column:1/3}
+  .tabs{grid-row:2;grid-column:1;display:flex;flex-direction:column;border-top:0;border-right:1px solid var(--line);padding:10px 0}
+  .tabs a{flex-direction:row;gap:10px;padding:10px 18px;font-size:14px;border-top:0;border-left:3px solid transparent;margin:0}
+  .tabs a[aria-current="page"]{border-left-color:var(--accent);background:var(--soft)}
+  main{grid-column:2}
+  .view{padding:20px 28px 40px}
+}
+/* 共用元件 */
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.pad{padding:14px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px 8px}
+.sec-h h2{font-size:15px;font-weight:700}
+.sec-h small,.hint{font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.btn.small{min-height:32px;padding:0 10px;font-size:13px}
+.btn.danger{color:var(--hol)}
+.btn:disabled{opacity:.5;cursor:default}
+.step{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step .lab{font-size:17px;font-weight:700;min-width:7.5em;text-align:center}
+.step .btn{min-width:40px;padding:0 10px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:700px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;overflow-wrap:anywhere}
+.tile .s{font-size:12px;color:var(--muted)}
+.tile.main{border-color:var(--accent);background:var(--soft)}
+.rows{list-style:none;margin:0;padding:0}
+.rows>li{border-top:1px solid var(--line)}
+.row{display:flex;align-items:baseline;gap:10px;width:100%;padding:10px 14px;background:none;border:0;text-align:left;cursor:pointer}
+.row:hover{background:var(--soft)}
+.row .t{flex:none;font-weight:500}
+.row .n{flex:1;min-width:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.row .a{flex:none;font-family:var(--f-num);font-variant-numeric:tabular-nums;font-weight:500}
+.empty{padding:14px;color:var(--muted);font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;padding:7px 14px;cursor:pointer;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);font-weight:700}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field>span{font-size:12px;color:var(--muted)}
+.inp{min-height:42px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:100%;min-width:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.grid{border-collapse:separate;border-spacing:0;font-size:13px;width:100%}
+table.grid th,table.grid td{padding:6px 8px;border-top:1px solid var(--line);white-space:nowrap;text-align:right}
+table.grid thead th{position:sticky;top:0;background:var(--card);border-top:0;border-bottom:1px solid var(--line);font-weight:500;color:var(--muted);z-index:1}
+table.grid th:first-child,table.grid td:first-child{position:sticky;left:0;background:var(--card);text-align:left;z-index:2;border-right:1px solid var(--line)}
+table.grid td{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+table.grid tr.tot td,table.grid tr.tot th{font-weight:600;border-top:2px solid var(--ink)}
+table.grid td.sum,table.grid th.sum{border-left:1px solid var(--line);font-weight:600}
+table.grid .noted{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+table.grid a,.linkish{color:var(--accent);text-decoration:none;font-weight:500;background:none;border:0;padding:0;cursor:pointer}
+</style>
+
+<div class="app">
+  <header class="bar">
+    <h1>個人記帳本</h1>
+    <span id="sync" class="sync" data-s="load" role="status">連線中…</span>
+  </header>
+  <nav class="tabs" aria-label="主選單">
+    <a href="#add" data-v="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>記帳</a>
+    <a href="#month" data-v="month"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>月報</a>
+    <a href="#year" data-v="year"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg>年度</a>
+    <a href="#cards" data-v="cards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18M7 15h4"/></svg>卡與貸</a>
+    <a href="#manage" data-v="manage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>設定</a>
+  </nav>
+  <main id="main">
+    <div id="notice" class="notice" hidden></div>
+
+    <!-- 記帳 -->
+    <style>
+    .add-grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+    @media (min-width:900px){.add-grid{grid-template-columns:minmax(0,5fr) minmax(0,4fr);align-items:start}}
+    .datebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .datebar .inp{width:auto;flex:0 1 11em;font-family:var(--f-num)}
+    .datebar .wd{font-weight:700;min-width:2.5em}
+    .pair{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+    .pair b{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:16px;color:var(--ink);font-weight:600;margin-left:4px}
+    .amt-line{display:flex;gap:8px;align-items:stretch}
+    .amt-line .cur{display:flex;align-items:center;font-family:var(--f-num);color:var(--muted);font-size:20px}
+    #f-amt{font-family:var(--f-num);font-size:26px;font-weight:600;min-height:54px;text-align:right}
+    .chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    @media (min-width:520px){.chips{grid-template-columns:repeat(5,minmax(0,1fr))}}
+    .chip{min-height:44px;padding:6px 4px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+    .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+    .quick{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:32px}
+    .quick button{font-family:var(--f-num);border:1px dashed var(--muted);border-radius:16px;background:none;padding:3px 10px;cursor:pointer}
+    .form{display:flex;flex-direction:column;gap:12px}
+    .err{color:var(--hol);font-size:13px;min-height:1.2em}
+    </style>
+    <section id="v-add" class="view">
+      <div class="datebar">
+        <button type="button" class="btn" id="d-prev" aria-label="前一天">‹</button>
+        <input class="inp" type="date" id="f-date" aria-label="日期">
+        <span class="wd" id="d-wd"></span>
+        <button type="button" class="btn" id="d-next" aria-label="後一天">›</button>
+        <button type="button" class="btn small" id="d-today" hidden>回到今天</button>
+      </div>
+      <div class="add-grid">
+        <form class="card pad form" id="f-add" novalidate>
+          <label class="field"><span>金額（可以打 40+50，會自動加總）</span>
+            <span class="amt-line"><span class="cur">$</span><input class="inp" id="f-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><button type="button" class="btn" id="f-plus" aria-label="加上另一筆金額">＋</button></span>
+          </label>
+          <div class="field"><span>類別</span><div class="chips" id="f-cats"></div></div>
+          <div class="quick" id="f-quick"></div>
+          <label class="field"><span>備註（可不填）</span><input class="inp" id="f-note" type="text" autocomplete="off" maxlength="200" placeholder="例如：牙膏、淘寶集運費"></label>
+          <div class="err" id="f-err" role="alert"></div>
+          <button class="btn primary" type="submit" id="f-save">記一筆</button>
+        </form>
+        <div class="card">
+          <div class="sec-h"><h2>當日明細</h2><div class="pair"><span>當日總結<b id="s-day">–</b></span><span><span id="s-month-l">本月累計</span><b id="s-month">–</b></span></div></div>
+          <ul class="rows" id="day-list"><li class="empty">讀取中…</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 月報 -->
+    <style>
+    .bars{list-style:none;margin:0;padding:0 14px 12px;display:flex;flex-direction:column;gap:7px}
+    .bars li{display:grid;grid-template-columns:6.5em minmax(0,1fr) 5.5em 3em;gap:8px;align-items:center;font-size:13px}
+    .bars .track{height:10px;border-radius:5px;background:var(--paper);overflow:hidden}
+    .bars .fill{height:100%;background:var(--accent);border-radius:5px}
+    .bars .a,.bars .p{text-align:right;font-family:var(--f-num);font-variant-numeric:tabular-nums}
+    .bars .p{color:var(--muted);font-size:12px}
+    .dayrow .t{font-family:var(--f-num);min-width:4.6em}
+    .up{color:var(--hol)} .down{color:var(--accent)}
+    </style>
+    <section id="v-month" class="view" hidden>
+      <div class="step">
+        <button type="button" class="btn" id="m-prev" aria-label="上個月">‹</button>
+        <span class="lab" id="m-label"></span>
+        <button type="button" class="btn" id="m-next" aria-label="下個月">›</button>
+        <button type="button" class="btn small" id="m-now" hidden>回到本月</button>
+      </div>
+      <div class="tiles" id="m-tiles"></div>
+      <div class="card"><div class="sec-h"><h2>單項總結</h2><small id="m-catnote"></small></div><ul class="bars" id="m-bars"></ul></div>
+      <div class="card">
+        <div class="sec-h"><h2>每日紀錄</h2><div class="seg" role="group" aria-label="顯示方式"><button type="button" id="mm-list" aria-pressed="true">清單</button><button type="button" id="mm-table" aria-pressed="false">表格</button></div></div>
+        <div id="m-body"></div>
+      </div>
+    </section>
+
+    <!-- 年度 -->
+    <style>
+    .chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:190px;padding:22px 14px 0}
+    .chart .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0;position:relative;background:none;border:0;padding:0;cursor:pointer}
+    .chart .val{font-family:var(--f-num);font-size:10px;color:var(--muted);white-space:nowrap}
+    .chart .pair2{display:flex;align-items:flex-end;justify-content:center;gap:2px;width:100%;flex:1;min-height:0}
+    .chart .b{width:58%;max-width:34px;background:var(--accent);border-radius:3px 3px 0 0;min-height:1px}
+    .chart .b.prev{width:22%;max-width:12px;background:var(--line)}
+    .chart-x{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;padding:4px 14px 10px;font-size:11px;color:var(--muted);text-align:center;border-top:1px solid var(--line);margin-top:0}
+    .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);padding:0 14px 12px}
+    .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--accent)}
+    .legend i.prev{background:var(--line)}
+    .tag{font-size:11px;border:1px solid var(--line);border-radius:10px;padding:0 7px;color:var(--muted);white-space:nowrap}
+    .tag.in{color:var(--accent);border-color:var(--accent)}
+    </style>
+    <section id="v-year" class="view" hidden>
+      <div class="step">
+        <button type="button" class="btn" id="y-prev" aria-label="前一年">‹</button>
+        <span class="lab" id="y-label"></span>
+        <button type="button" class="btn" id="y-next" aria-label="後一年">›</button>
+      </div>
+      <div class="tiles" id="y-tiles"></div>
+      <div class="card"><div class="sec-h"><h2>每月當月總結</h2><small>點月份看該月明細</small></div><div class="chart" id="y-chart"></div><div class="chart-x" id="y-chart-x"></div><div class="legend" id="y-legend"></div></div>
+      <div class="card"><div class="sec-h"><h2>類別 × 月份</h2><small>每個類別每月花了多少</small></div><div class="scroll" id="y-matrix"></div></div>
+      <div class="card"><div class="sec-h"><h2>特別項目</h2><button type="button" class="btn small" id="sp-add">新增</button></div><p class="hint" style="margin:0;padding:0 14px 8px">不在每日記帳裡的大筆收支，例如旅遊、3C、所得稅。支出會計入年度總支出。</p><ul class="rows" id="y-specials"></ul></div>
+    </section>
+
+    <!-- 卡與貸 -->
+    <style>
+    .reb input{width:5.2em;min-height:34px;text-align:right;border:1px solid transparent;border-radius:6px;background:transparent;font-family:var(--f-num);padding:0 6px}
+    .reb input:hover,.reb input:focus{border-color:var(--line);background:var(--paper)}
+    .reb th{white-space:normal!important;min-width:5.4em;line-height:1.25}
+    .mon-h{padding:8px 14px 4px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);background:var(--paper)}
+    </style>
+    <section id="v-cards" class="view" hidden>
+      <div class="step">
+        <button type="button" class="btn" id="c-prev" aria-label="前一年">‹</button>
+        <span class="lab" id="c-label"></span>
+        <button type="button" class="btn" id="c-next" aria-label="後一年">›</button>
+        <div class="seg" role="group" aria-label="內容"><button type="button" id="cm-rebate" aria-pressed="true">信用卡回饋</button><button type="button" id="cm-loan" aria-pressed="false">信用貸款</button></div>
+      </div>
+      <div id="c-rebate" style="display:flex;flex-direction:column;gap:14px">
+        <div class="tiles" id="r-tiles"></div>
+        <div class="card"><div class="sec-h"><h2>每月回饋金額</h2><small>直接點格子輸入，離開格子就會儲存</small></div><div class="scroll reb" id="r-grid"></div></div>
+      </div>
+      <div id="c-loan" style="display:flex;flex-direction:column;gap:14px" hidden>
+        <div class="tiles" id="l-tiles"></div>
+        <div class="card"><div class="sec-h"><h2>繳款紀錄</h2><span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="btn small" id="l-copy">複製上個月</button><button type="button" class="btn small" id="l-add">新增</button></span></div><div id="l-list"></div></div>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <style>
+    .mrow{display:flex;align-items:center;gap:8px;padding:8px 14px}
+    .mrow .t{flex:1;min-width:0;overflow-wrap:anywhere}
+    .mrow .off{color:var(--muted);text-decoration:line-through}
+    .exp{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 14px}
+    </style>
+    <section id="v-manage" class="view" hidden>
+      <div class="card"><div class="sec-h"><h2>類別</h2><button type="button" class="btn small" id="cat-add">新增類別</button></div><p class="hint" style="margin:0;padding:0 14px 8px">順序就是記帳頁按鈕和表格欄位的順序。隱藏的類別不會出現在記帳頁，舊紀錄照樣保留。</p><ul class="rows" id="cat-list"></ul></div>
+      <div class="card"><div class="sec-h"><h2>信用卡</h2><button type="button" class="btn small" id="card-add">新增卡片</button></div><ul class="rows" id="card-list"></ul></div>
+      <div class="card"><div class="sec-h"><h2>帳號</h2><button type="button" class="btn small" id="acct-out">登出</button></div><p class="hint" style="margin:0;padding:0 14px 14px">目前登入：<span id="acct">–</span>。資料存在你自己的 Firebase 專案裡，只有這個帳號讀得到。</p></div>
+      <div class="card"><div class="sec-h"><h2>匯出與備份</h2><small id="x-year"></small></div>
+        <p class="hint" style="margin:0;padding:0 14px 10px">Excel 會照你原本的格式產生：1–12 月分頁、SUM、信用貸款、信用卡回饋。</p>
+        <div class="exp" id="x-btns"><button type="button" class="btn" id="x-xlsx">匯出 Excel</button><button type="button" class="btn" id="x-csv">匯出 CSV 明細</button><button type="button" class="btn" id="x-json">完整備份（JSON）</button><button type="button" class="btn" id="x-import">匯入備份</button><input type="file" id="x-file" accept=".json,application/json" hidden></div>
+        <p class="hint" id="x-none" style="margin:0;padding:0 14px 14px" hidden>登入後才能匯出。</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 對話框 -->
+<style>
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:0;width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px)}
+dialog::backdrop{background:rgba(8,16,20,.5)}
+dialog form{display:flex;flex-direction:column;gap:12px;padding:16px}
+dialog h2{font-size:16px}
+.d-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
+.d-btns .sp{flex:1}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:52px;z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--paper);font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0;white-space:nowrap}
+</style>
+<dialog id="dlg-entry" aria-labelledby="e-title"><form id="e-form" novalidate>
+  <h2 id="e-title">修改這一筆</h2>
+  <label class="field"><span>日期</span><input class="inp" type="date" id="e-date" required></label>
+  <label class="field"><span>類別</span><select class="inp" id="e-cat"></select></label>
+  <label class="field"><span>金額</span><input class="inp num" type="text" inputmode="decimal" id="e-amt" autocomplete="off"></label>
+  <label class="field"><span>備註</span><input class="inp" type="text" id="e-note" maxlength="200" autocomplete="off"></label>
+  <div class="err" id="e-err" role="alert"></div>
+  <div class="d-btns"><button type="button" class="btn danger" id="e-del">刪除</button><span class="sp"></span><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary">儲存</button></div>
+</form></dialog>
+<dialog id="dlg-loan" aria-labelledby="l-title"><form id="l-form" novalidate>
+  <h2 id="l-title">信用貸款紀錄</h2>
+  <label class="field"><span>月份</span><select class="inp" id="l-month"></select></label>
+  <label class="field"><span>項目</span><input class="inp" type="text" id="l-item" list="l-items" maxlength="40" autocomplete="off"><datalist id="l-items"></datalist></label>
+  <label class="field"><span>金額</span><input class="inp num" type="text" inputmode="decimal" id="l-amt" autocomplete="off"></label>
+  <div class="err" id="l-err" role="alert"></div>
+  <div class="d-btns"><button type="button" class="btn danger" id="l-del">刪除</button><span class="sp"></span><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary">儲存</button></div>
+</form></dialog>
+<dialog id="dlg-special" aria-labelledby="s-title"><form id="s-form" novalidate>
+  <h2 id="s-title">特別項目</h2>
+  <label class="field"><span>名稱</span><input class="inp" type="text" id="s-name" maxlength="60" autocomplete="off"></label>
+  <label class="field"><span>金額</span><input class="inp num" type="text" inputmode="decimal" id="s-amt" autocomplete="off"></label>
+  <label class="field"><span>種類</span><select class="inp" id="s-kind"><option value="out">支出（計入年度總支出）</option><option value="in">收入</option><option value="memo">備忘（不計入合計）</option></select></label>
+  <div class="err" id="s-err" role="alert"></div>
+  <div class="d-btns"><button type="button" class="btn danger" id="s-del">刪除</button><span class="sp"></span><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary">儲存</button></div>
+</form></dialog>
+<dialog id="dlg-name" aria-labelledby="n-title"><form id="n-form" novalidate>
+  <h2 id="n-title">名稱</h2>
+  <label class="field"><span>名稱</span><input class="inp" type="text" id="n-name" maxlength="30" autocomplete="off"></label>
+  <label class="chk" id="n-meal-w"><input type="checkbox" id="n-meal">算進「三餐合計」</label>
+  <label class="chk"><input type="checkbox" id="n-hidden">隱藏（不再使用，舊紀錄保留）</label>
+  <div class="err" id="n-err" role="alert"></div>
+  <div class="d-btns"><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn primary">儲存</button></div>
+</form></dialog>
+<style>
+.gate{position:fixed;inset:0;z-index:40;background:var(--paper);display:flex;align-items:center;justify-content:center;padding:16px}
+.gate .card{max-width:360px;width:100%;padding:22px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.gate h2{font-size:18px}
+.gate p{margin:0;color:var(--muted);font-size:13px}
+</style>
+<div id="gate" class="gate" hidden><div class="card">
+  <h2>個人記帳本</h2>
+  <p id="gate-msg">用你自己的 Google 帳號登入後就能記帳。</p>
+  <button type="button" class="btn primary" id="gate-in">用 Google 帳號登入</button>
+</div></div>
+<div id="toast" role="status" hidden><span id="toast-t"></span><button type="button" id="toast-a" hidden></button></div>
+
+<script type="module" src="store.js"></script>
+<script defer src="app.js"></script>
+</body>
+</html>
